@@ -1,6 +1,6 @@
 # 第 3 步：三层分流——Claude 只走固定出口
 
-> **给本地智能体的一句话**：请先完整阅读本文件。从 `~/myserver-keys/` 读取 5 项参数时，**必须用 Node.js 或 Python 脚本按 UTF-8 编码替换写入全局扩展脚本**（Windows 严禁直接用 PowerShell 5.1 读写含中文的文件，以免破坏 `🔒Claude` 和 `MY-SERVER-经狗狗`），写完用 `node --check` 校验语法，对话里只打印文件写入结果和长度，绝不回显参数原文。写完脚本后停下，提示我「重新激活订阅、关 IPv6、关系统代理、开虚拟网卡（TUN）模式」，再继续验证。
+> **给本地智能体的一句话**：请先完整阅读本文件。从 `~/myserver-keys/` 读取 5 项参数时，优先用 Node.js 或 Python 脚本按 UTF-8 无 BOM 编码替换写入全局扩展脚本并用 `node --check` 校验语法；若全新空白 Windows 电脑未安装 Node.js 和 Python，**必须改用 PowerShell `.NET` API 显式指定 UTF-8 无 BOM 读写**（严禁直接用默认编码的 `Get-Content`/`Set-Content` 破坏 `🔒Claude` 和 `MY-SERVER-经狗狗`）。对话里只打印文件写入结果和字段长度，绝不回显参数原文。写完脚本后停下，提示我「重新激活订阅、关 IPv6、关系统代理、开虚拟网卡（TUN）模式」，再继续验证。
 
 ## 目标
 
@@ -28,7 +28,7 @@
 
 | 动作 | 谁 |
 |---|---|
-| 读取 `~/myserver-keys/`（UTF-8 Node/Python 脚本）生成全局扩展脚本 `Script.js` 并检查语法 | **智能体** |
+| 读取 `~/myserver-keys/` 按 UTF-8 无 BOM 生成全局扩展脚本 `Script.js` 并做语法检查 | **智能体** |
 | 在 Clash Verge 里点击重新激活当前订阅，查看「规则」页确认规则已置顶生效 | **人** |
 | 「设置」页切换为「规则（Rule）」模式、关系统代理、核对关闭 IPv6、打开「虚拟网卡模式 / TUN」 | **人**（Windows 普通账户可能需要装服务或管理员权限） |
 | 创建专用 Chrome 启动命令（Mac `.command` / Windows `.cmd` 或快捷方式） | **智能体** |
@@ -36,7 +36,7 @@
 
 ## 步骤
 
-### 3.1 写入全局扩展脚本（注意编码与文件位置）
+### 3.1 写入全局扩展脚本（注意编码、无依赖兜底与文件位置）
 
 Clash Verge 的自定义分流必须写在**全局扩展脚本**里（官方说明：`https://www.clashverge.dev/guide/script.html` ）。它在每次订阅更新合并之后执行，不会被机场每日更新冲掉。**不要直接改生成出来的 `clash-verge.yaml`**。
 
@@ -46,7 +46,11 @@ Clash Verge 的自定义分流必须写在**全局扩展脚本**里（官方说�
 
 > **全局脚本 vs 配置级脚本（12-08 实测提示）**：Clash Verge 里如果在「订阅」页新建了本地配置，可能会自带一份配置级脚本；全局扩展脚本与配置级脚本的叠加优先级在部分场景尚未完全确认（标「未确认」）。推荐只把本脚本写进全局扩展脚本；如果本机启用了配置级脚本且规则未生效，可检查该配置自带的脚本是否覆盖了规则。
 
-脚本模板如下（智能体须用 Node.js 或 Python 以 **UTF-8 无 BOM** 读取本地 `myserver-keys` 替换 `<...>` 后写入 `Script.js`，并用 `node --check Script.js` 检查语法无误）：
+**怎么安全写入（按本机环境二选一）**：
+- **首选（有 Node.js 或 Python）**：智能体写简短脚本以 **UTF-8 无 BOM** 读取 `~/myserver-keys/` 替换 `<...>` 后写入 `Script.js`，并运行 `node --check Script.js` 校验语法；对话里只报字段长度。
+- **纯白板 Win11 兜底（既无 Node.js 也无 Python）**：使用 PowerShell 的 `.NET` API 显式指定 UTF-8 无 BOM 读写（读：`[System.IO.File]::ReadAllText($file, [System.Text.Encoding]::UTF8).Trim()`；写：`[System.IO.File]::WriteAllText($outPath, $content, [System.Text.UTF8Encoding]::new($false))`），**绝不可用 PowerShell 5.1 默认编码的 `Get-Content`/`Set-Content`/`Out-File`**。语法检验可在用户重新激活订阅后查看 `logs\latest.log` 是否无 JS 报错、且「规则」页成功出现置顶规则来确认。
+
+脚本模板如下：
 
 ```js
 // ===== 由本地脚本从 myserver-keys 读取替换 =====
@@ -56,7 +60,7 @@ const MY = {
   flow: "xtls-rprx-vision", servername: "<TARGET_SITE>", "client-fingerprint": "chrome",
   "reality-opts": { "public-key": "<PUBLIC_KEY>", "short-id": "<SHORT_ID>" },
 };
-const USE_CHAIN_BACKUP = false;   // 第 4 步再改为 true
+const USE_CHAIN_BACKUP = false;   // 默认 false（跳过香港备用）；如需开启「可选-香港链式备用.md」再改为 true
 // ================================================
 
 const CLAUDE = "🔒Claude";
@@ -168,7 +172,7 @@ function main(config, profileName) {
            print('OK ' if ok else 'BAD', h, m.get('process'), m.get('inboundName'), c['chains'], c['rule'])
    print('NO_MATCH' if n==0 else 'total=%d bad=%d'%(n,bad)); sys.exit(1 if n==0 or bad else 0)"
    ```
-   输出 `bad=0` 且退出码为 `0` 才算「过」（第 5 步装好桌面 App 和 Claude Code 后还要再跑一次，届时要看到非 `claude-chrome` 入站即 TUN 的行全部 OK）。
+   输出 `bad=0` 且退出码为 `0` 才算「过」（后续进入板块二 [账号-注册订阅与三端接入.md](账号-注册订阅与三端接入.md) 装好桌面 App 和 Claude Code 后还要再跑一次，届时要看到非 `claude-chrome` 入站即 TUN 的行全部 OK）。
 5. **日常两层流量不受影响**：用普通日常浏览器打开 `google.com`（连接面板链路为第 1 步机场节点），打开一个国内网站（链路为 `DIRECT`）。
 
 ## 出错怎么退回
@@ -189,9 +193,11 @@ function main(config, profileName) {
 
 ## 踩过的坑
 
-- **PowerShell 5.1 默认编码破坏中文（12-08 Windows 实测）**：在 Windows 用 PowerShell 原生命令读写 `Script.js` 会按 GBK 乱码，把 `🔒Claude` 和 `MY-SERVER-经狗狗` 写坏导致 Mihomo 报语法错。读写全部交由 Node.js / Python 按 UTF-8 执行并跑 `node --check`。
+- **PowerShell 5.1 默认编码破坏中文（12-08 Windows 实测）**：在 Windows 用 PowerShell 原生命令读写 `Script.js` 会按 GBK 乱码，把 `🔒Claude` 和 `MY-SERVER-经狗狗` 写坏导致 Mihomo 报语法错。优先交由 Node.js / Python 按 UTF-8 无 BOM 执行，无工具时用 PowerShell `.NET UTF8Encoding($false)` 兜底。
 - **忘了重新激活订阅**：修改 `Script.js` 保存后必须重新点击激活当前订阅，否则内核一直跑着旧配置；判断是否生效永远看「规则」页，不看源码文件。
 - **别用查 IP 网站判断分流结果**：规则模式下查 IP 网站本身通常走机场，看到机场 IP 不代表 `claude.ai` 也走了机场，唯一硬判据是连接面板 chains 与专用端口 `7898`。
 - **热重载后约 1 分钟健康检查为空**：每次重新激活订阅后大约 1 分钟内测速结果为空，此时判「不通」不算数，等一分钟或手动点测速。
 - **规则只用 `DOMAIN-SUFFIX`**：不要用 `DOMAIN-KEYWORD`，子串模糊匹配容易误伤其他业务域名。
-- **`🔒Claude` 严禁混入机场节点**：不要为了「防断」把机场节点直接放进 `🔒Claude` 组里，那样服务器一抖动 Claude 就立刻飘移到万人共用 IP。要做高可用备用，按第 4 步走链式。
+- **`🔒Claude` 严禁混入机场节点**：不要为了「防断」把机场节点直接放进 `🔒Claude` 组里，那样服务器一抖动 Claude 就立刻飘移到万人共用 IP。需要备用请看 [可选-香港链式备用.md](可选-香港链式备用.md)。
+
+全部验证通过后，进入网络主线收尾 [4-长期稳定.md](4-长期稳定.md)（香港链式备用可先跳过）。
