@@ -31,9 +31,43 @@
 ### 1. 导入 VLESS + REALITY 节点
 
 **方式一：电脑本地生成临时二维码扫码（推荐，免手抄）**
-1. 智能体运行本地 Python 脚本（仅读取 `~/myserver-keys/`，不打印 URI），生成临时二维码图片（如 `/tmp/myserver-qr.png`；若本机无 `qrcode` 库则直接用方式二手填）。
-2. 用户在电脑打开该图片，用手机 **Shadowrocket** 右上角扫一扫导入节点，备注命名为 `MY-SERVER`。
-3. 用户回复「已扫完」后，智能体立刻删除临时图片（如 `rm -f /tmp/myserver-qr.png`）并核验文件已不存在。
+1. 标准 VLESS + REALITY 分享 URI 模板（参数名固定，切勿把 `pbk` / `sid` / `fp` 改名或漏掉 `encryption=none`）：
+   ```text
+   vless://<UUID>@<SERVER_IP>:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=<TARGET_SITE>&fp=chrome&pbk=<PUBLIC_KEY>&sid=<SHORT_ID>&type=tcp#MY-SERVER
+   ```
+   （如果你的服务器不是 `443` 端口，把 `:443` 换成实际端口；或在 `~/myserver-keys/port` 写端口号。）
+2. 智能体在本地运行下面脚本（仅从 `~/myserver-keys/` 读文件、**绝不打印 URI 或密钥原文**，只输出各字段长度与写入路径；如本机未装 `qrcode`/`pillow` 且不想安装，直接用下方方式二手填）：
+   ```python
+   import os, pathlib, urllib.parse
+   import qrcode
+
+   k = pathlib.Path.home() / "myserver-keys"
+   read = lambda name: (k / name).read_text(encoding="utf-8").strip()
+   ip, uid, pbk, sid, sni = read("ip"), read("uuid"), read("public"), read("shortid"), read("target")
+   port = read("port") if (k / "port").exists() else "443"
+
+   query = urllib.parse.urlencode({
+       "encryption": "none",
+       "flow": "xtls-rprx-vision",
+       "security": "reality",
+       "sni": sni,
+       "fp": "chrome",
+       "pbk": pbk,
+       "sid": sid,
+       "type": "tcp",
+   })
+   uri = f"vless://{uid}@{ip}:{port}?{query}#MY-SERVER"
+   out = pathlib.Path("/tmp/myserver-qr.png")
+   qrcode.make(uri).save(out)
+   try:
+       os.chmod(out, 0o600)
+   except OSError:
+       pass
+   print(f"QR_WRITTEN={out} lengths: ip={len(ip)} uuid={len(uid)} pbk={len(pbk)} sid={len(sid)} sni={len(sni)}")
+   ```
+   （Windows 可将 `out` 改为 `pathlib.Path.home() / "myserver-keys" / "tmp-myserver-qr.png"`，避免写入共享临时目录。）
+3. 用户在电脑打开该图片，用手机 **Shadowrocket** 右上角扫一扫导入节点，确认备注为 `MY-SERVER`，并点开节点右侧 `i` 核对 **流控（`xtls-rprx-vision`）、TLS、SNI、指纹（`chrome`）、Reality 公钥与 ShortId** 均已自动填入。
+4. 用户回复「已扫完」后，智能体立刻删除临时图片（Mac：`rm -f /tmp/myserver-qr.png`；Windows：删除 `tmp-myserver-qr.png`）并核验文件已不存在。
 
 **方式二：手机端手工添加节点**
 在 Shadowrocket 点击右上角 `+` → 类型选 **VLESS**，对照 `~/myserver-keys/` 填入：
